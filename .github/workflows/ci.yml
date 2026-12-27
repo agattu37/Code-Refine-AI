@@ -1,0 +1,102 @@
+name: CodeRefine AI CI
+
+# Run checks on every push and pull request to main
+on:
+  push:
+  pull_request:
+    branches:
+      - main
+
+# Only allow read access to repository contents
+permissions:
+  contents: read
+
+jobs:
+  # Test the FastAPI backend
+  backend-tests:
+    name: Backend Tests
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      # Download repository source code
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      # Configure Python
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      # Install backend and testing dependencies
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install pytest httpx
+
+      # Run automated API tests
+      - name: Run backend tests
+        run: python -m pytest tests/ -v
+
+  # Validate the VS Code extension
+  extension-build:
+    name: Extension Build and Validation
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: extension
+
+    steps:
+      # Download repository source code
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      # Configure Node.js
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: extension/package-lock.json
+
+      # Install extension dependencies
+      - name: Install dependencies
+        run: npm ci
+
+      # Check TypeScript for compilation errors
+      - name: TypeScript validation
+        run: npm run typecheck
+
+      # Check code quality
+      - name: Run ESLint
+        run: npm run lint
+
+      # Build the production extension
+      - name: Build extension
+        run: npm run package
+
+      # Verify the compiled extension exists
+      - name: Verify build output
+        run: test -f dist/extension.js
+
+  # Verify the Docker image builds successfully
+  docker-build:
+    name: Docker Build
+    runs-on: ubuntu-latest
+
+    steps:
+      # Download repository source code
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      # Build the backend container
+      - name: Build Docker image
+        run: docker build -t coderefine-ai:ci .

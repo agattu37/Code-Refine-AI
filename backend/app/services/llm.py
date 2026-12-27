@@ -1,73 +1,102 @@
 import os
-from google import genai
+
 from dotenv import load_dotenv
-import re
-from pydantic import BaseModel
+from google import genai
+from pydantic import BaseModel, Field, ValidationError
 
 # Load environment variables
 load_dotenv()
 
-# Configure the SDK
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
-if not GEMINI_API_KEY:
-    raise ValueError("GEMINI_API_KEY is not set in environment variables")
 
-class RefractoredCode(BaseModel):
-    code: str
-    explanation: str
+# Define the expected response from Gemini
+class RefactoredCode(BaseModel):
+    code: str = Field(min_length=1)
+    explanation: str = Field(min_length=1)
+
 
 class GeminiService:
     def __init__(self):
-        """
-        Initialize the Gemini client. 
-        Using gemini-3-flash-preview for speed/cost or gemini-2.0-flash-exp for reasoning.
-        """
-        self.client = genai.Client(api_key=GEMINI_API_KEY)
+        # Retrieve the API key from the environment
+        api_key = os.getenv("GEMINI_API_KEY")
 
-    def _clean_json_string(self, text: str) -> str:
-        """
-        Helper to strip markdown code blocks if the LLM includes them.
-        """
-        # Remove ```json and ``` 
-        clean_text = re.sub(r"```json\s*", "", text)
-        clean_text = re.sub(r"```\s*", "", clean_text)
-        return clean_text.strip()
+        if not api_key:
+            raise ValueError("GEMINI_API_KEY is not configured")
 
-    async def analyze_code(self, code: str, instruction: str) -> str:
-        """
-        Sends code + context to Gemini and returns the refactored result.
-        """
+        # Initialize the Gemini client
+        self.client = genai.Client(api_key=api_key)
+        self.model = os.getenv("GEMINI_MODEL", "gemini-3-flash-preview")
+
+    async def analyze_code(
+        self, code: str, instruction: str
+    ) -> RefactoredCode:
+        """Refactor source code and validate the model's response."""
+
+        # Prevent empty code submissions
+        if not code.strip():
+            raise ValueError("Code cannot be empty")
+
+        # Build the refactoring prompt
         prompt = f"""
-        You are an expert Senior Software Engineer.
-        Your task is to refactor the following code based on the user's instruction.
-        
-        INSTRUCTION: {instruction}
-        
-        CODE TO REFACTOR:
-        ```
-        {code}
-        ```
-        
-        OUTPUT FORMAT:
-        Return ONLY the refactored code inside markdown code blocks. 
-        Followed by a brief explanation.
-        """
-        
+You are a software engineer reviewing and refactoring source code.
+
+Follow the user's refactoring instructions while preserving the
+original functionality unless explicitly instructed otherwise.
+
+Instructions:
+{instruction}
+
+Source code:
+{code}
+
+Return a JSON object containing:
+- code: The complete refactored source code.
+- explanation: A concise explanation of the changes.
+
+Do not include Markdown formatting or code fences.
+Do not add unrelated functionality.
+"""
+
         try:
-            # Generate content (asynchronous call if supported, or sync wrapper)
-            # The SDK supports async via `generate_content_async`
+            # Send an asynchronous request to Gemini
             response = await self.client.aio.models.generate_content(
-                model="gemini-3-flash-preview",
+                model=self.model,
                 contents=prompt,
                 config={
+                    # Enforce structured JSON output
                     "response_mime_type": "application/json",
-                    "response_json_schema": RefractoredCode.model_json_schema(),
-                }
+                    "response_json_schema": RefactoredCode.model_json_schema(),
+                    "temperature": 0.2,
+                },
             )
-            code = RefractoredCode.model_validate_json(response.text)
-            return code
-        except Exception as e:
-            return f"Error communicating with Gemini: {str(e)}"
 
-# Singleton instance to be imported
+            # Check for an empty response
+            if not response.text:
+                raise RuntimeError("Gemini returned an empty response")
+
+            # Validate the JSON response using Pydantic
+            result = RefactoredCode.model_validate_json(response.text)
+
+            # Ensure the refactored code contains actual content
+            if not result.code.strip():
+                raise RuntimeError("Gemini returned empty code")
+
+            return result
+
+        except ValidationError as exc:
+            # Handle responses that do not match the expected schema
+            raise RuntimeError(
+                "Gemini returned an invalid response format"
+            ) from exc
+
+        except RuntimeError:
+            raise
+
+        except Exception as exc:
+            # Handle unexpected API errors
+            raise RuntimeError(
+                "Failed to generate refactored code"
+            ) from exc
+
+
+# Shared Gemini service instance
 llm_client = GeminiService()
