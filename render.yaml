@@ -1,14 +1,35 @@
 services:
+  # FastAPI backend service
   - type: web
     name: coderefine-backend
-    env: docker
-    branch: main
-    dockerfilePath: Dockerfile
+    runtime: docker
     plan: free
-    healthCheckPath: "/"
+    branch: main
+
+    # Docker build configuration
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+
+    # Monitor backend health
+    healthCheckPath: /health
+
+    # Automatically deploy changes from main
+    autoDeployTrigger: commit
+
+    # Environment variables
     envVars:
-      # Add your secrets here via the Render dashboard or replace the placeholders below.
-      - key: OPENAI_API_KEY
-        value: ""
-      - key: GOOGLE_API_KEY
-        value: ""
+      # Configure the API key securely through Render
+      - key: GEMINI_API_KEY
+        sync: false
+
+      # Gemini model configuration
+      - key: GEMINI_MODEL
+        value: gemini-3-flash-preview
+
+      # Enable immediate Python logging
+      - key: PYTHONUNBUFFERED
+        value: "1"
+
+      # Prevent unnecessary Python cache files
+      - key: PYTHONDONTWRITEBYTECODE
+        value: "1"
