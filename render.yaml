@@ -10,5 +10,5 @@ services:
       # Add your secrets here via the Render dashboard or replace the placeholders below.
       - key: OPENAI_API_KEY
         value: ""
-      - key: GOOGLE_API_KEY
+      - key: GEMINI_API_KEY
         value: ""
